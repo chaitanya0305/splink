@@ -160,6 +160,28 @@ def test_perc_difference(test_helpers, dialect):
 
 
 @mark_with_dialects_excluding()
+def test_perc_difference_integer_inputs(test_helpers, dialect):
+    # Integer columns must not use integer division (e.g. in sqlite / postgres),
+    # which would truncate every percentage difference below 100% to 0
+    helper = test_helpers[dialect]
+    db_api = helper.db_api()
+
+    test_cases = [
+        {
+            "level": cll.PercentageDifferenceLevel("amount", 0.1),
+            "inputs": [
+                {"amount_l": 30, "amount_r": 40, "expected": False},
+                {"amount_l": 40, "amount_r": 30, "expected": False},
+                {"amount_l": 95, "amount_r": 100, "expected": True},
+                {"amount_l": 100, "amount_r": 100, "expected": True},
+            ],
+        },
+    ]
+
+    run_is_in_level_tests(test_cases, db_api)
+
+
+@mark_with_dialects_excluding()
 def test_levenshtein_level(test_helpers, dialect):
     helper = test_helpers[dialect]
     db_api = helper.db_api()

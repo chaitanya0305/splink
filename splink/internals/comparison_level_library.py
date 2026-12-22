@@ -1069,8 +1069,10 @@ class PercentageDifferenceLevel(ComparisonLevelCreator):
     def create_sql(self, sql_dialect: SplinkDialect) -> str:
         self.col_expression.sql_dialect = sql_dialect
         col = self.col_expression
+        # Cast to float so integer columns don't use integer division
+        # (e.g. in sqlite and postgres), which truncates the ratio towards 0
         return (
-            f"(ABS({col.name_l} - {col.name_r}) / "
+            f"(CAST(ABS({col.name_l} - {col.name_r}) AS FLOAT8) / "
             f"(CASE "
             f"WHEN {col.name_r} > {col.name_l} THEN {col.name_r} "
             f"ELSE {col.name_l} "
