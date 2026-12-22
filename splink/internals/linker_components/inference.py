@@ -1163,14 +1163,20 @@ class LinkerInference:
 
         Term-frequency tables must already have been appended to the pipeline as
         input dataframes (see ``_require_registered_term_frequencies``).
+
+        Any ``tf_*`` column already present on the supplied records is kept as-is
+        rather than joined from a term-frequency table.
         """
         pre_tf_name = f"{output_table_name}__pre_tf"
         pipeline.enqueue_sql(
             self._concat_sql_for_dict(splink_df_dict, force_source_dataset),
             pre_tf_name,
         )
+        # The concat takes its columns from the first table, so use that table
+        # to tell which tf_* columns are already present.
+        first_df = next(iter(splink_df_dict.values()))
         pipeline.enqueue_sql(
-            _join_tf_to_input_table_sql(self._linker, pre_tf_name),
+            _join_tf_to_input_table_sql(self._linker, pre_tf_name, first_df),
             output_table_name,
         )
 

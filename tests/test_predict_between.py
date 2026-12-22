@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 import splink.internals.comparison_library as cl
@@ -170,3 +172,36 @@ def test_predict_between_missing_tf_raises(test_helpers, dialect):
 
     with pytest.raises(SplinkException):
         linker.inference.predict_between(left_sdf, right_sdf, warning_mode="never")
+
+
+@mark_with_dialects_excluding("sqlite")
+def test_predict_between_uses_hardcoded_tf_column(test_helpers, dialect):
+    # No tf table is registered, but both sides carry a hardcoded tf_first_name
+    # column. predict_between must score using that column.
+    helper = test_helpers[dialect]
+    db_api = helper.db_api()
+
+    left = [{"unique_id": 1, "first_name": "alice", "tf_first_name": 0.5}]
+    right = [{"unique_id": 2, "first_name": "alice", "tf_first_name": 0.5}]
+    left_sdf = db_api.register(left, table_name="left_hardcoded_tf")
+    right_sdf = db_api.register(right, table_name="right_hardcoded_tf")
+
+    settings = SettingsCreator(
+        link_type="dedupe_only",
+        comparisons=[
+            cl.ExactMatch("first_name")
+            .configure(term_frequency_adjustments=True)
+            .configure(m_probabilities=[0.9, 0.1], u_probabilities=[0.1, 0.9])
+        ],
+        blocking_rules_to_generate_predictions=[block_on("first_name")],
+        retain_intermediate_calculation_columns=True,
+    )
+    linker = Linker(left_sdf, settings)
+
+    df_between = linker.inference.predict_between(
+        left_sdf, right_sdf, warning_mode="never"
+    )
+    rows = df_between.as_record_list()
+    assert len(rows) == 1
+    # tf adjustment = log2(u_exact_match / tf) = log2(0.1 / 0.5)
+    assert rows[0]["mw_tf_adj_first_name"] == pytest.approx(math.log2(0.1 / 0.5))

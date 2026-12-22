@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 import splink.internals.comparison_library as cl
@@ -160,3 +162,37 @@ def test_predict_within_missing_tf_raises(test_helpers, dialect):
         linker.inference.predict_within(
             list(linker._input_tables_dict.values()), warning_mode="never"
         )
+
+
+@mark_with_dialects_excluding("sqlite")
+def test_predict_within_uses_hardcoded_tf_column(test_helpers, dialect):
+    import pyarrow as pa
+
+    # No tf table is registered, but the supplied records carry a hardcoded
+    # tf_first_name column. predict_within must score using that column.
+    helper = test_helpers[dialect]
+    records = pa.Table.from_pylist(
+        [
+            {"unique_id": 1, "first_name": "alice", "tf_first_name": 0.5},
+            {"unique_id": 2, "first_name": "alice", "tf_first_name": 0.5},
+        ]
+    )
+    settings = SettingsCreator(
+        link_type="dedupe_only",
+        comparisons=[
+            cl.ExactMatch("first_name")
+            .configure(term_frequency_adjustments=True)
+            .configure(m_probabilities=[0.9, 0.1], u_probabilities=[0.1, 0.9])
+        ],
+        blocking_rules_to_generate_predictions=[block_on("first_name")],
+        retain_intermediate_calculation_columns=True,
+    )
+    linker = helper.linker_with_registration(records, settings)
+
+    df_within = linker.inference.predict_within(
+        list(linker._input_tables_dict.values()), warning_mode="never"
+    )
+    rows = df_within.as_record_list()
+    assert len(rows) == 1
+    # tf adjustment = log2(u_exact_match / tf) = log2(0.1 / 0.5)
+    assert rows[0]["mw_tf_adj_first_name"] == pytest.approx(math.log2(0.1 / 0.5))
